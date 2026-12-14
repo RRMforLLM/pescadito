@@ -14,6 +14,10 @@ constexpr uint8_t kLedPin = 8;  // onboard blue LED, on when LOW
 constexpr uint8_t kGoodLossPercent = 10;
 constexpr uint8_t kLightIndex = 0;  // which of the 47 colors this light uses
 
+// 8.5 dBm, in quarter-dBm units. At full power the SuperMini garbles its own
+// signal: in a bench test the central got 0% of the replies, versus 100% here.
+constexpr int8_t kTxPower = 34;
+
 enum class Link { kNone, kPartial, kGood };
 
 portMUX_TYPE statsLock = portMUX_INITIALIZER_UNLOCKED;
@@ -96,7 +100,8 @@ void setup() {
   Serial.setTxTimeoutMs(0);  // don't stall when running from a power bank
 
   // Reports use long range so they arrive from as far away as possible.
-  const esp_err_t err = startRadio(onReceive, kLongRange);
+  esp_err_t err = startRadio(onReceive, kLongRange);
+  if (err == ESP_OK) err = esp_wifi_set_max_tx_power(kTxPower);
   if (err != ESP_OK) haltWithError(err);
 
   Serial.printf("Luz lista. MAC %s\n", WiFi.macAddress().c_str());

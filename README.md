@@ -5,6 +5,7 @@ Un pescado dibujado con unas 47 luces solares RGB en el Cerro del Pescadito, en 
 - [CONTEXTO.md](CONTEXTO.md): diseño técnico, decisiones y pendientes.
 - [PROYECTO.pdf](PROYECTO.pdf): plan original por fases.
 - [docs/PARTES.md](docs/PARTES.md): qué hay comprado y qué falta.
+- [docs/PRUEBAS.md](docs/PRUEBAS.md): pruebas por aprobar antes de comprar las 47 luces.
 
 ## Qué hace el código hoy
 
@@ -74,5 +75,6 @@ Si cambia `protocol.h`, hay que volver a cargar **todas** las placas.
 
 ## Pendiente del radio
 
+- Las luces transmiten a 8.5 dBm a propósito. A potencia máxima, la central no recibió ninguna respuesta del C3 SuperMini; a 8.5 dBm llegaron todas. Esto no afecta qué tan lejos escuchan a la central.
 - Los mensajes no van firmados: cualquiera con un ESP32 cerca podría mandar colores. Hay que resolverlo antes de instalar en público.
 - Al conectar la central a un WiFi, las luces tendrán que usar el mismo canal que ese router.
