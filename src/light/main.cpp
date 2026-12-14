@@ -1,0 +1,113 @@
+// Light: listens to the central, shows link quality on the onboard LED and
+// reports back every couple of seconds.
+#include <Arduino.h>
+
+#include "link_stats.h"
+#include "protocol.h"
+#include "radio.h"
+
+using namespace pescadito;
+
+namespace {
+
+constexpr uint8_t kLedPin = 8;  // onboard blue LED, on when LOW
+constexpr uint8_t kGoodLossPercent = 10;
+constexpr uint8_t kLightIndex = 0;  // which of the 47 colors this light uses
+
+enum class Link { kNone, kPartial, kGood };
+
+portMUX_TYPE statsLock = portMUX_INITIALIZER_UNLOCKED;
+LinkStats stats[kModeCount];
+Rgb color = {};
+
+Link link = Link::kNone;
+uint32_t lastReportMs = 0;
+
+void onReceive(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
+  if (!isMessage<Frame>(data, len, kFrame)) return;
+  Frame frame;
+  memcpy(&frame, data, sizeof(frame));
+  if (frame.mode >= kModeCount) return;
+
+  portENTER_CRITICAL(&statsLock);
+  stats[frame.mode].onFrame(frame.seq, info->rx_ctrl->rssi);
+  color = frame.colors[kLightIndex];
+  portEXIT_CRITICAL(&statsLock);
+}
+
+Link classify(const LinkWindow (&windows)[kModeCount]) {
+  uint8_t good = 0;
+  for (const LinkWindow& w : windows) {
+    if (lossPercent(w.received, w.expected) <= kGoodLossPercent) good++;
+  }
+  if (good == kModeCount) return Link::kGood;
+  return good > 0 ? Link::kPartial : Link::kNone;
+}
+
+void report() {
+  LinkWindow windows[kModeCount];
+  portENTER_CRITICAL(&statsLock);
+  for (uint8_t m = 0; m < kModeCount; m++) windows[m] = stats[m].take();
+  const Rgb current = color;
+  portEXIT_CRITICAL(&statsLock);
+
+  link = classify(windows);
+
+  Report message;
+  message.header = makeHeader(kReport);
+  for (uint8_t m = 0; m < kModeCount; m++) {
+    message.modes[m] = {windows[m].received, windows[m].expected, windows[m].rssi};
+  }
+  const esp_err_t err = esp_now_send(
+      kBroadcast, reinterpret_cast<const uint8_t*>(&message), sizeof(message));
+  if (err != ESP_OK) Serial.printf("ERROR: no se envió: %s\n", esp_err_to_name(err));
+
+  Serial.printf("normal: %u%% perdida, %d dBm | LR: %u%% perdida, %d dBm | color #%02X%02X%02X\n",
+                lossPercent(windows[kNormal].received, windows[kNormal].expected),
+                windows[kNormal].rssi,
+                lossPercent(windows[kLongRange].received, windows[kLongRange].expected),
+                windows[kLongRange].rssi, current.r, current.g, current.b);
+}
+
+// Solid: both modes good. Blinking: only one is. Short flash: neither.
+void updateLed() {
+  const uint32_t now = millis();
+  bool on = false;
+  switch (link) {
+    case Link::kGood:
+      on = true;
+      break;
+    case Link::kPartial:
+      on = now % 500 < 250;
+      break;
+    case Link::kNone:
+      on = now % 2000 < 60;
+      break;
+  }
+  digitalWrite(kLedPin, on ? LOW : HIGH);
+}
+
+}  // namespace
+
+void setup() {
+  pinMode(kLedPin, OUTPUT);
+  digitalWrite(kLedPin, HIGH);
+  Serial.begin(115200);
+  Serial.setTxTimeoutMs(0);  // don't stall when running from a power bank
+
+  // Reports use long range so they arrive from as far away as possible.
+  const esp_err_t err = startRadio(onReceive, kLongRange);
+  if (err != ESP_OK) haltWithError(err);
+
+  Serial.printf("Luz lista. MAC %s\n", WiFi.macAddress().c_str());
+  lastReportMs = millis();
+}
+
+void loop() {
+  if (millis() - lastReportMs >= kReportIntervalMs) {
+    lastReportMs += kReportIntervalMs;
+    report();
+  }
+  updateLed();
+  delay(5);
+}
