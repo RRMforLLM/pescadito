@@ -1,7 +1,9 @@
-// Light: listens to the central, shows link quality on the onboard LED and
+// Light: shows its color on the strip, link quality on the onboard LED and
 // reports back every couple of seconds.
+#include <Adafruit_NeoPixel.h>
 #include <Arduino.h>
 
+#include "board.h"
 #include "link_stats.h"
 #include "protocol.h"
 #include "radio.h"
@@ -22,7 +24,9 @@ enum class Link { kNone, kPartial, kGood };
 
 portMUX_TYPE statsLock = portMUX_INITIALIZER_UNLOCKED;
 LinkStats stats[kModeCount];
-Rgb color = {};
+Rgb color = {255, 0, 0};  // until the central is heard, so it can be tested alone
+
+Adafruit_NeoPixel strip(kStripLeds, kStripPin, NEO_GRB + NEO_KHZ800);
 
 Link link = Link::kNone;
 uint32_t lastReportMs = 0;
@@ -66,11 +70,12 @@ void report() {
       kBroadcast, reinterpret_cast<const uint8_t*>(&message), sizeof(message));
   if (err != ESP_OK) Serial.printf("ERROR: no se envió: %s\n", esp_err_to_name(err));
 
-  Serial.printf("normal: %u%% perdida, %d dBm | LR: %u%% perdida, %d dBm | color #%02X%02X%02X\n",
+  Serial.printf("normal: %u%% perdida, %d dBm | LR: %u%% perdida, %d dBm | color #%02X%02X%02X | bateria: %.2f V\n",
                 lossPercent(windows[kNormal].received, windows[kNormal].expected),
                 windows[kNormal].rssi,
                 lossPercent(windows[kLongRange].received, windows[kLongRange].expected),
-                windows[kLongRange].rssi, current.r, current.g, current.b);
+                windows[kLongRange].rssi, current.r, current.g, current.b,
+                batteryVolts());
 }
 
 // Solid: both modes good. Blinking: only one is. Short flash: neither.
@@ -91,9 +96,21 @@ void updateLed() {
   digitalWrite(kLedPin, on ? LOW : HIGH);
 }
 
+void updateStrip() {
+  portENTER_CRITICAL(&statsLock);
+  const Rgb current = color;
+  portEXIT_CRITICAL(&statsLock);
+  strip.fill(Adafruit_NeoPixel::Color(current.r, current.g, current.b));
+  strip.show();
+}
+
 }  // namespace
 
 void setup() {
+  pinMode(kGatePin, OUTPUT);
+  digitalWrite(kGatePin, HIGH);
+  strip.begin();
+  strip.setBrightness(kStripBrightness);
   pinMode(kLedPin, OUTPUT);
   digitalWrite(kLedPin, HIGH);
   Serial.begin(115200);
@@ -114,5 +131,6 @@ void loop() {
     report();
   }
   updateLed();
-  delay(5);
+  updateStrip();
+  delay(20);
 }

@@ -14,7 +14,7 @@ Es la prueba de enlace y alcance:
 - **Central** (ESP32 DevKitC 32U): manda los 47 colores 20 veces por segundo. Alterna un segundo en modo normal y uno en largo alcance (LR), para comparar ambos en un solo recorrido.
 - **Luz** (ESP32-C3 SuperMini): recibe los colores, mide cuántos mensajes se pierden y con qué señal, y se lo reporta a la central cada 2 segundos.
 
-Todavía no enciende la tira de LEDs, no mide la batería ni duerme de día.
+La luz muestra su color en la tira (rojo fijo hasta oír a la central) e imprime el voltaje de la batería. Para probar solo la tira, carga `led_test`. Todavía no tiene horario ni duerme de día.
 
 ## Cargar el programa
 
