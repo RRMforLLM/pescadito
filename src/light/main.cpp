@@ -1,5 +1,6 @@
-// Light: listens to the central, shows link quality on the onboard LED and
-// reports back every couple of seconds.
+// Light: shows the color sent by the central on the LED strip, link quality on
+// the onboard LED, and reports back every couple of seconds.
+#include <Adafruit_NeoPixel.h>
 #include <Arduino.h>
 
 #include "link_stats.h"
@@ -14,18 +15,32 @@ constexpr uint8_t kLedPin = 8;  // onboard blue LED, on when LOW
 constexpr uint8_t kGoodLossPercent = 10;
 constexpr uint8_t kLightIndex = 0;  // which of the 47 colors this light uses
 
+// On the bench each LED stands for a different light, spread around the fish, so
+// a single strip shows how patterns move. In the box all LEDs match.
+#ifdef STRIP_SHOWS_FISH
+constexpr bool kStripShowsFish = true;
+#else
+constexpr bool kStripShowsFish = false;
+#endif
+
 // 8.5 dBm, in quarter-dBm units. At full power the SuperMini garbles its own
 // signal: in a bench test the central got 0% of the replies, versus 100% here.
 constexpr int8_t kTxPower = 34;
+
+constexpr uint8_t kStripPowerPin = 3;  // MOSFET gate in the light box
+constexpr uint16_t kLedCount = 8;
+constexpr uint8_t kBrightness = 40;  // of 255, low enough for USB power
 
 enum class Link { kNone, kPartial, kGood };
 
 portMUX_TYPE statsLock = portMUX_INITIALIZER_UNLOCKED;
 LinkStats stats[kModeCount];
-Rgb color = {};
+Rgb colors[kLightCount] = {};
 
 Link link = Link::kNone;
 uint32_t lastReportMs = 0;
+
+Adafruit_NeoPixel strip(kLedCount, STRIP_PIN, NEO_GRB + NEO_KHZ800);
 
 void onReceive(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
   if (!isMessage<Frame>(data, len, kFrame)) return;
@@ -35,7 +50,7 @@ void onReceive(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
 
   portENTER_CRITICAL(&statsLock);
   stats[frame.mode].onFrame(frame.seq, info->rx_ctrl->rssi);
-  color = frame.colors[kLightIndex];
+  memcpy(colors, frame.colors, sizeof(colors));
   portEXIT_CRITICAL(&statsLock);
 }
 
@@ -52,7 +67,7 @@ void report() {
   LinkWindow windows[kModeCount];
   portENTER_CRITICAL(&statsLock);
   for (uint8_t m = 0; m < kModeCount; m++) windows[m] = stats[m].take();
-  const Rgb current = color;
+  const Rgb current = colors[kLightIndex];
   portEXIT_CRITICAL(&statsLock);
 
   link = classify(windows);
@@ -71,6 +86,24 @@ void report() {
                 windows[kNormal].rssi,
                 lossPercent(windows[kLongRange].received, windows[kLongRange].expected),
                 windows[kLongRange].rssi, current.r, current.g, current.b);
+}
+
+// Without signal the strip keeps its last colors.
+void updateStrip() {
+  static Rgb shown[kLedCount] = {};
+  Rgb next[kLedCount];
+  portENTER_CRITICAL(&statsLock);
+  for (uint16_t i = 0; i < kLedCount; i++) {
+    next[i] = colors[kStripShowsFish ? i * kLightCount / kLedCount : kLightIndex];
+  }
+  portEXIT_CRITICAL(&statsLock);
+
+  if (memcmp(next, shown, sizeof(shown)) == 0) return;
+  memcpy(shown, next, sizeof(shown));
+  for (uint16_t i = 0; i < kLedCount; i++) {
+    strip.setPixelColor(i, next[i].r, next[i].g, next[i].b);
+  }
+  strip.show();
 }
 
 // Solid: both modes good. Blinking: only one is. Short flash: neither.
@@ -99,6 +132,12 @@ void setup() {
   Serial.begin(115200);
   Serial.setTxTimeoutMs(0);  // don't stall when running from a power bank
 
+  pinMode(kStripPowerPin, OUTPUT);
+  digitalWrite(kStripPowerPin, HIGH);
+  strip.begin();
+  strip.setBrightness(kBrightness);
+  strip.show();
+
   // Reports use long range so they arrive from as far away as possible.
   esp_err_t err = startRadio(onReceive, kLongRange);
   if (err == ESP_OK) err = esp_wifi_set_max_tx_power(kTxPower);
@@ -113,6 +152,7 @@ void loop() {
     lastReportMs += kReportIntervalMs;
     report();
   }
+  updateStrip();
   updateLed();
   delay(5);
 }

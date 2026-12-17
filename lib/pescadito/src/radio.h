@@ -30,7 +30,8 @@ inline esp_err_t setSendMode(RadioMode mode) {
 }
 
 inline esp_err_t startRadio(esp_now_recv_cb_t onReceive, RadioMode sendMode) {
-  if (!WiFi.mode(WIFI_STA)) return ESP_FAIL;
+  // Keeps the access point running if the caller already started one.
+  if (!WiFi.enableSTA(true)) return ESP_FAIL;
 
   // Without this the radio naps and misses broadcasts.
   esp_err_t err = esp_wifi_set_ps(WIFI_PS_NONE);

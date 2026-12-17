@@ -9,12 +9,28 @@ Un pescado dibujado con unas 47 luces solares RGB en el Cerro del Pescadito, en 
 
 ## Qué hace el código hoy
 
-Es la prueba de enlace y alcance:
+- **Central** (ESP32 DevKitC 32U): crea su propia red WiFi con una página para elegir patrón, color y brillo. Manda los 47 colores 20 veces por segundo y alterna modo normal y largo alcance (LR) cada segundo.
+- **Luz** (ESP32-C3 SuperMini): muestra su color en la tira, mide la calidad de la señal y la reporta a la central cada 2 segundos. Sin señal, conserva el último color.
 
-- **Central** (ESP32 DevKitC 32U): manda los 47 colores 20 veces por segundo. Alterna un segundo en modo normal y uno en largo alcance (LR), para comparar ambos en un solo recorrido.
-- **Luz** (ESP32-C3 SuperMini): recibe los colores, mide cuántos mensajes se pierden y con qué señal, y se lo reporta a la central cada 2 segundos.
+Todavía no hay número por luz (en la caja todas usan el primer color), lectura de batería, horario ni pagos.
 
-Todavía no enciende la tira de LEDs, no mide la batería ni duerme de día.
+## Controlar las luces
+
+1. Conecta el celular al WiFi **Pescadito**, clave `pescadito47`. Dirá que no tiene internet: es normal, quédate conectado.
+2. Abre `http://192.168.4.1`. Si no carga, apaga los datos móviles.
+
+La clave es solo para la demo, porque este repositorio es público.
+
+Sin celular: abre el monitor de `central` y escribe un patrón (`onda`) o un color (`rojo`) y Enter.
+
+## Programas
+
+| Programa | Para qué |
+|---|---|
+| `central` | DevKitC |
+| `light` | C3 en la caja: tira en GPIO10 y MOSFET en GPIO3 |
+| `light_bench` | C3 en la protoboard chica: tira en GPIO0. Cada LED representa una parte distinta del pescado |
+| `strip_test` | Solo prueba la tira, sin radio |
 
 ## Cargar el programa
 
